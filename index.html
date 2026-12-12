@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>JARVIS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef6fa;--fg:#0b2a38;--dim:#4d7384;--acc:#0087b3;--glow:rgba(0,135,179,.35);--card:#ffffffcc;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#04121a;--fg:#d8f6ff;--dim:#6fa3b8;--acc:#27d6ff;--glow:rgba(39,214,255,.45);--card:#0a2230cc}}
+:root[data-theme="dark"]{--bg:#04121a;--fg:#d8f6ff;--dim:#6fa3b8;--acc:#27d6ff;--glow:rgba(39,214,255,.45);--card:#0a2230cc}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:center;overflow:hidden}
+header{width:100%;max-width:480px;box-sizing:border-box;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;letter-spacing:.35em;font-size:13px;color:var(--acc)}
+header div{display:flex;gap:8px}
+header button{background:none;border:1px solid var(--acc);color:var(--acc);border-radius:999px;padding:6px 12px;font-size:12px;letter-spacing:0}
+main{flex:1;width:100%;max-width:480px;box-sizing:border-box;padding:0 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0}
+.orb{width:150px;height:150px;border-radius:50%;border:0;cursor:pointer;position:relative;background:radial-gradient(circle at 35% 30%,#fff 0,var(--acc) 30%,transparent 72%),radial-gradient(circle,var(--glow),transparent 70%);box-shadow:0 0 50px var(--glow),inset 0 0 30px var(--glow);animation:breathe 4s ease-in-out infinite}
+.orb::before,.orb::after{content:"";position:absolute;inset:-18px;border-radius:50%;border:2px dashed var(--acc);opacity:.6;animation:spin 14s linear infinite}
+.orb::after{inset:-34px;border:1px solid var(--acc);border-top-color:transparent;border-bottom-color:transparent;animation-duration:9s;animation-direction:reverse}
+.orb.listening,.orb.speaking{animation:pulse .9s ease-in-out infinite}
+.orb.thinking::before,.orb.thinking::after{animation-duration:1.6s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes breathe{50%{transform:scale(1.05)}}
+@keyframes pulse{50%{transform:scale(1.14)}}
+#stat{margin:46px 0 14px;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
+.box{width:100%;min-height:90px;max-height:32vh;overflow-y:auto;background:var(--card);border:1px solid var(--glow);border-radius:14px;padding:12px 14px;box-sizing:border-box;font-size:15px;line-height:1.45}
+#you{color:var(--dim);min-height:1.4em}
+#bot{margin-top:6px}
+footer{width:100%;max-width:480px;box-sizing:border-box;padding:12px 18px 16px;display:flex;gap:8px}
+input{background:var(--card);color:var(--fg);border:1px solid var(--glow);border-radius:12px;padding:12px 14px;font-size:16px;outline:none;box-sizing:border-box}
+footer input{flex:1;min-width:0;border-radius:999px}
+footer button,#save{background:var(--acc);color:var(--bg);border:0;border-radius:999px;padding:0 18px;font-weight:600}
+#set{display:none;position:fixed;inset:0;background:var(--bg);z-index:5;padding:calc(env(safe-area-inset-top,0px) + 24px) 20px 20px;box-sizing:border-box;overflow-y:auto}
+#set.open{display:block}
+#set h2{color:var(--acc);letter-spacing:.2em;font-size:15px}
+#set label{display:block;margin:16px 0 6px;font-size:13px;color:var(--dim)}
+#set input{width:100%}
+#set p{font-size:13px;color:var(--dim);line-height:1.5}
+#set a{color:var(--acc)}
+#save{padding:12px 22px;margin-top:20px}
+</style></head>
+<body>
+<header><span>J.A.R.V.I.S</span><div><button id="mute">Voice on</button><button id="gear">Settings</button></div></header>
+<main>
+<button class="orb" id="orb" aria-label="Tap to talk"></button>
+<div id="stat">Tap to talk</div>
+<div class="box"><div id="you"></div><div id="bot">Hello. Tap the orb and say something, or type below.</div></div>
+</main>
+<footer><input id="txt" placeholder="Or type here…" autocomplete="off"><button id="go">Send</button></footer>
+<div id="set">
+<h2>SETUP</h2>
+<p>Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and paste it below. It is saved only in this browser on this device and is never written into the page’s code.</p>
+<label for="key">Gemini API key</label><input id="key" type="password" autocomplete="off" placeholder="Paste your key">
+<label for="model">Model name</label><input id="model" autocomplete="off">
+<p>If you get a “model not found” error, change the model name to a current Gemini Flash model from the Google AI Studio model list.</p>
+<button id="save">Save</button>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const orb=$('orb'),stat=$('stat'),you=$('you'),bot=$('bot'),txt=$('txt');
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const SYS="You are JARVIS, a witty, calm, polite AI assistant speaking out loud to the user on their phone. Reply in one to three short spoken sentences. No markdown, no lists, no emojis. Be helpful and a little dry-humoured.";
+const IDLE='Tap to talk';
+let state='idle',hist=[],heard='',muted=false,rec=null;
+const store={get(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let KEY=store.get('jv_key',''),MODEL=store.get('jv_model','gemini-3.5-flash');
+function set(s,l){state=s;orb.className='orb '+s;stat.textContent=l}
+function openSet(){$('key').value=KEY;$('model').value=MODEL;$('set').classList.add('open')}
+$('gear').onclick=openSet;
+$('save').onclick=()=>{KEY=$('key').value.trim();MODEL=$('model').value.trim()||'gemini-3.5-flash';store.set('jv_key',KEY);store.set('jv_model',MODEL);$('set').classList.remove('open')};
+if(!KEY)openSet();
+function listen(){
+  try{speechSynthesis.speak(new SpeechSynthesisUtterance(''))}catch(e){}
+  if(state==='speaking'){speechSynthesis.cancel();set('idle',IDLE);return}
+  if(state==='thinking')return;
+  if(state==='listening'){if(rec)rec.stop();return}
+  if(!SR){bot.textContent='Voice input isn’t supported in this browser. Try Chrome, or type below.';return}
+  heard='';you.textContent='';
+  rec=new SR();rec.lang=navigator.language||'en-US';rec.interimResults=true;
+  rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;heard=t;you.textContent=t};
+  rec.onerror=()=>{if(state==='listening'){set('idle',IDLE);bot.textContent='I couldn’t use the microphone. Check the permission, or type instead.'}};
+  rec.onend=()=>{if(state==='listening'){const q=heard.trim();q?ask(q):set('idle',IDLE)}};
+  set('listening','Listening…');rec.start();
+}
+async function ask(q){
+  you.textContent=q;bot.textContent='';
+  if(!KEY){set('idle',IDLE);openSet();return}
+  hist.push({role:'user',parts:[{text:q}]});set('thinking','Thinking…');
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(MODEL)+':generateContent',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':KEY},
+      body:JSON.stringify({systemInstruction:{parts:[{text:SYS+' The current date and time is '+new Date().toString()+'.'}]},contents:hist.slice(-12)})
+    });
+    const j=await r.json();
+    if(!r.ok)throw new Error(r.status+': '+((j.error&&j.error.message)||'request failed'));
+    const a=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||'').join('').trim();
+    if(!a)throw new Error('Empty reply');
+    hist.push({role:'model',parts:[{text:a}]});bot.textContent=a;say(a);
+  }catch(e){
+    hist.pop();set('idle',IDLE);
+    bot.textContent='Error: '+e.message+(/^(400|403)/.test(e.message)?' (check your key in Settings)':/^404/.test(e.message)?' (try another model name in Settings)':'');
+  }
+}
+function say(a){
+  if(muted||!window.speechSynthesis){set('idle',IDLE);return}
+  const u=new SpeechSynthesisUtterance(a.replace(/[*_`#>]/g,''));
+  const v=speechSynthesis.getVoices().find(x=>/en-GB/i.test(x.lang));if(v)u.voice=v;
+  u.onend=u.onerror=()=>{if(state==='speaking')set('idle',IDLE)};
+  set('speaking','Speaking… tap to stop');speechSynthesis.speak(u);
+}
+function sendTyped(){const q=txt.value.trim();if(!q||state==='thinking')return;txt.value='';speechSynthesis.cancel();ask(q)}
+orb.onclick=listen;$('go').onclick=sendTyped;
+txt.onkeydown=e=>{if(e.key==='Enter')sendTyped()};
+$('mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'Voice off':'Voice on';if(muted)speechSynthesis.cancel()};
+</script>
+</body></html>
